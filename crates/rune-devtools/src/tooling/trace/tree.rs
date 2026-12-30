@@ -71,6 +71,9 @@ fn shadow_json(s: &crate::el::Shadow) -> Value {
                     v["text"] = t.clone().into();
                 }
             }
+            if let Some(c) = e.effective_fill {
+                v["effectiveFill"] = c.hex().into();
+            }
             if let Some(c) = e.border_color {
                 v["borderColor"] = c.hex().into();
             }

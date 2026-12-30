@@ -385,6 +385,64 @@ fn tree_json_emits_description_and_border_color_when_present() {
 }
 
 #[test]
+fn tree_json_emits_effective_fill_matching_element_info() {
+    const BASE: crate::Color = crate::Color { r: 0.15, g: 0.15, b: 0.2, a: 1.0 };
+    const HOV_FILL: crate::Color = crate::Color { r: 0.3, g: 0.4, b: 0.8, a: 1.0 };
+    let view = |_: &(), _: &mut Cx<()>| {
+        crate::col().key("root").size(240.0, 200.0)
+            .child(crate::el().key("plain").size(80.0, 20.0))
+            .child(
+                crate::el().key("hov-btn")
+                    .role("button")
+                    .focusable(false)
+                    .size(80.0, 24.0)
+                    .fill(BASE)
+                    .hover_fill(HOV_FILL)
+                    .on_press(|_: &mut ()| {}),
+            )
+    };
+    let mut rt = Runtime::new((), view, (240.0, 200.0), Env::new(true, 1.0));
+    rt.frame_snapshot(0.0);
+    let els0 = rt.elements();
+    let hov_rect = els0.iter().find(|e| e.key.as_deref() == Some("hov-btn")).unwrap().rect;
+
+    // At rest: the plain element resolves no fill and omits effectiveFill; the button's
+    // effective fill is its base fill.
+    let tree = tree_json(&rt, 0.0);
+    let tree_els = tree["elements"].as_array().unwrap();
+    let find_json = |tree_els: &[Value], key: &str| {
+        tree_els.iter().find(|e| e["key"].as_str() == Some(key)).unwrap().clone()
+    };
+    assert_eq!(els0.iter().find(|e| e.key.as_deref() == Some("plain")).unwrap().effective_fill, None);
+    assert!(find_json(tree_els, "plain").get("effectiveFill").is_none());
+    let rest = find_json(tree_els, "hov-btn");
+    assert_eq!(rest["fill"], rune_json::json!(BASE.hex()));
+    assert_eq!(rest["effectiveFill"], rune_json::json!(BASE.hex()));
+
+    // Hover settles: `fill` stays the base fill, but effectiveFill tracks hover_fill (#13681).
+    rt.pointer_move(hov_rect[0] + hov_rect[2] * 0.5, hov_rect[1] + hov_rect[3] * 0.5);
+    for _ in 0..30 {
+        rt.frame_snapshot(1.0 / 60.0);
+    }
+    rt.frame_snapshot(1.0 / 60.0);
+    let els = rt.elements();
+    let info = els.iter().find(|e| e.key.as_deref() == Some("hov-btn")).unwrap();
+    let effective = info.effective_fill.expect("hovered button resolves an effective fill");
+    assert!(
+        (effective.r - HOV_FILL.r).abs() < 1e-3
+            && (effective.g - HOV_FILL.g).abs() < 1e-3
+            && (effective.b - HOV_FILL.b).abs() < 1e-3
+            && (effective.a - HOV_FILL.a).abs() < 1e-3,
+        "hovered effective_fill {effective:?} should match hover_fill {HOV_FILL:?}"
+    );
+    let tree = tree_json(&rt, 0.0);
+    let hovered = find_json(tree["elements"].as_array().unwrap(), "hov-btn");
+    assert_eq!(hovered["fill"], rune_json::json!(BASE.hex()), "base fill semantics are unchanged: {hovered}");
+    assert_eq!(hovered["effectiveFill"], rune_json::json!(effective.hex()), "effectiveFill matches ElementInfo: {hovered}");
+    assert_ne!(hovered["effectiveFill"], hovered["fill"], "hover feedback is visible in effectiveFill: {hovered}");
+}
+
+#[test]
 fn tree_json_emits_layer_opacity_matching_element_info() {
     let view = |_: &(), _: &mut Cx<()>| {
         crate::col().key("root").size(240.0, 160.0)
